@@ -51,6 +51,7 @@ from legacy2mcp.adapters.db.settings import (
     DbQuerySettings,
     DbTableSettings,
 )
+from legacy2mcp.adapters.apple_health.settings import AppleHealthAdapterSettings
 from legacy2mcp.adapters.documents.settings import DocumentsAdapterSettings
 from legacy2mcp.adapters.edi.settings import (
     EdiAdapterSettings,
@@ -295,6 +296,7 @@ class AdapterConfig(BaseModel):
         "spreadsheet",
         "pdf",
         "documents",
+        "apple_health",
         "google_sheets",
         "ims",
         "ibmi",
@@ -406,6 +408,11 @@ class AdapterConfig(BaseModel):
         if self.type != "pdf":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'pdf'.")
         return PdfAdapterSettings.model_validate(self.config)
+
+    def apple_health_settings(self) -> AppleHealthAdapterSettings:
+        if self.type != "apple_health":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'apple_health'.")
+        return AppleHealthAdapterSettings.model_validate(self.config)
 
     def documents_settings(self) -> DocumentsAdapterSettings:
         if self.type != "documents":
