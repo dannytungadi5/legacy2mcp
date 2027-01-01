@@ -72,6 +72,19 @@ _DSN_SCHEMES: tuple[tuple[str, str], ...] = (
 )
 _SECRET_SCHEMES = {s for s, _ in _DSN_SCHEMES} | {"amqp", "amqps", "redis", "rediss", "ldap", "ldaps", "sftp", "ftp"}
 
+# Secret-bearing schemes that belong to a dedicated adapter rather than to
+# `init`: `_from_env` names that adapter instead of pointing at --db-dialect.
+_NON_DB_SECRET_ADAPTERS: dict[str, str] = {
+    "ldap": "ldap",
+    "ldaps": "ldap",
+    "redis": "redis",
+    "rediss": "redis",
+    "amqp": "queue",
+    "amqps": "queue",
+    "sftp": "file_drop",
+    "ftp": "file_drop",
+}
+
 
 class DetectError(Exception):
     """The target couldn't be identified; the message says what to try instead."""
@@ -202,6 +215,13 @@ def _from_env(name: str, value: str) -> Detection:
             return Detection(
                 "db", kind, f"${name} holds a {prefix}:// connection string", f"{kind} database", db_dsn_env=name
             )
+    adapter = _NON_DB_SECRET_ADAPTERS.get(base) or _NON_DB_SECRET_ADAPTERS.get(scheme)
+    if adapter:
+        raise DetectError(
+            f"${name} holds a URL with the {scheme}:// scheme, which isn't a database connection string: "
+            f"it belongs to the {adapter} adapter. Keep it in ${name} and point a `type: {adapter}` adapter at it with "
+            f"`url_env: {name}` (see docs/adapters/{adapter}.md)."
+        )
     low = value.lower()
     if "driver=" in low and "sql server" in low:
         return Detection("db", "mssql", f"${name} holds an ODBC connection string for SQL Server", "mssql database", db_dsn_env=name)
