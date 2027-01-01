@@ -159,6 +159,31 @@ def test_unrecognised_env_value_asks_for_the_dialect():
         detect.detect("LEGACY_DSN", environ={"LEGACY_DSN": "host=h dbname=x"})
 
 
+@pytest.mark.parametrize(
+    ("value", "adapter"),
+    [
+        ("ldap://directory.example.com:389", "ldap"),
+        ("ldaps://directory.example.com:636", "ldap"),
+        ("redis://cache.example.com:6379/0", "redis"),
+        ("rediss://cache.example.com:6379/0", "redis"),
+        ("amqp://user:pass@broker.example.com/vhost", "queue"),
+        ("amqps://user:pass@broker.example.com/vhost", "queue"),
+        ("sftp://user:pass@files.example.com", "file_drop"),
+        ("ftp://user:pass@files.example.com", "file_drop"),
+    ],
+)
+def test_non_database_secret_scheme_names_the_adapter_that_handles_it(value, adapter):
+    with pytest.raises(detect.DetectError) as raised:
+        detect.detect("LEGACY_URL", environ={"LEGACY_URL": value})
+
+    message = str(raised.value)
+    assert f"the {adapter} adapter" in message
+    assert f"type: {adapter}" in message
+    assert "url_env: LEGACY_URL" in message
+    assert "--db-dialect" not in message
+    assert "pass@" not in message and "user:pass" not in message
+
+
 @pytest.mark.parametrize("raw", ["postgres://u:pw@h/db", "mongodb://u:pw@h", "amqp://guest:guest@h"])
 def test_raw_connection_string_on_the_command_line_is_refused(raw):
     with pytest.raises(detect.DetectError, match="environment variable"):
