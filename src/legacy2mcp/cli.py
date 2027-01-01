@@ -888,6 +888,43 @@ def _spreadsheet_config(path: str) -> tuple[dict, list[str]]:
     return config, todos
 
 
+def _apple_health_config(path: str) -> tuple[dict, list[str]]:
+    """A read-only `type: apple_health` config for an iPhone Health export,
+    after opening it once so a damaged export fails here, not at `run`."""
+    from legacy2mcp.adapters.apple_health.adapter import AppleHealthAdapter
+    from legacy2mcp.adapters.apple_health.settings import AppleHealthAdapterSettings
+    from legacy2mcp.adapters.base import AdapterError
+
+    adapter_id = "health"
+    try:
+        adapter = AppleHealthAdapter(adapter_id, AppleHealthAdapterSettings(path=path))
+        described = adapter._describe()
+    except (AdapterError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        sys.exit(1)
+    todos = []
+    if not Path(path).is_absolute():
+        todos.append(
+            "The tools read this export on every call; keep the path valid where `legacy2mcp run` runs, "
+            "or make it absolute."
+        )
+    if described["types"]:
+        todos.append(
+            "Every record type in the export is exposed. To expose only some, add `types: [Name, ...]` "
+            "to this adapter's config."
+        )
+    config = {
+        "server": {"name": "legacy-mcp"},
+        "adapters": [{"id": adapter_id, "type": "apple_health", "config": {"path": path}}],
+        "_apple_health_tools": [
+            f"{adapter_id}_describe  ({len(described['types'])} record types, {described['record_count']} records)",
+            f"{adapter_id}_records  (one type, optional date range)",
+            f"{adapter_id}_average  (per unit)",
+        ],
+    }
+    return config, todos
+
+
 def _pdf_config(path: str) -> tuple[dict, list[str]]:
     import glob as _glob
 
@@ -1040,6 +1077,7 @@ def _cmd_init(args: argparse.Namespace) -> None:
     cloned_path = None
     spreadsheet_sheets: list[str] = []
     spreadsheet_tools: list[str] = []
+    apple_health_tools: list[str] = []
     try:
         if kind == "wsdl":
             operations, attribute_todos = _introspect_soap_operations(value, auth_file_path)
@@ -1118,6 +1156,10 @@ def _cmd_init(args: argparse.Namespace) -> None:
             routes = openapi._routes_from_spec(spec)
             config, todos = classify.build_config(ScanResult(routes=routes), base_url=detect.spec_base_url(spec, value))
 
+        elif kind == "apple_health":
+            source_label = value
+            config, todos = _apple_health_config(value)
+            apple_health_tools = config.pop("_apple_health_tools")
         elif kind == "pdf":
             source_label = value
             config, todos = _pdf_config(value)
@@ -1218,7 +1260,9 @@ def _cmd_init(args: argparse.Namespace) -> None:
     print(f"Wrote {out_path} ({adapter_type} adapter, {tool_count} tool source(s) detected).", file=sys.stderr)
     if html_path is not None:
         print(f"Wrote {html_path} -- a plain-English summary of what this MCP server does.", file=sys.stderr)
-    tool_lines = spreadsheet_tools or (_served_tool_lines(out_path) if _config_is_runnable(config) else [])
+    tool_lines = spreadsheet_tools or apple_health_tools or (
+        _served_tool_lines(out_path) if _config_is_runnable(config) else []
+    )
     if tool_lines:
         all_reads = not any(line.endswith("(write)") for line in tool_lines)
         print("Read-only tools:" if all_reads else "Tools it serves:", file=sys.stderr)
