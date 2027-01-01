@@ -252,6 +252,22 @@ def _is_document_folder(path: Path, suffixes: tuple[str, ...]) -> bool:
     return True
 
 
+def _is_apple_health_xml(text: str) -> bool:
+    """An unzipped Apple Health export: a `<HealthData>` root element."""
+    return bool(re.search(r"<HealthData\b", text[:MAX_PROBE_BYTES]))
+
+
+def _is_apple_health_zip(path: Path) -> bool:
+    """A zip that holds the Health app's `export.xml`."""
+    import zipfile
+
+    try:
+        with zipfile.ZipFile(path) as archive:
+            return any(name.lower().endswith("export.xml") for name in archive.namelist())
+    except (zipfile.BadZipFile, OSError):
+        return False
+
+
 def _from_path(path: Path) -> Detection:
     shown = str(path)
     if path.is_dir():
@@ -281,6 +297,18 @@ def _from_path(path: Path) -> Detection:
             return Detection("from_contract", shown, "it's a contract.html written by `legacy2mcp discover`", "Reviewed contract")
         return Detection("html_file", shown, "it's a saved HTML page; its forms and content will be read", "Saved web page")
 
+    if suffix == ".zip" and _is_apple_health_zip(path):
+        return Detection(
+            "apple_health", str(path.resolve()),
+            "it's an Apple Health export; each record type becomes a read-only tool",
+            "Apple Health export (zip)",
+        )
+    if suffix == ".xml" and _is_apple_health_xml(text):
+        return Detection(
+            "apple_health", str(path.resolve()),
+            "it's an Apple Health export; each record type becomes a read-only tool",
+            "Apple Health export (xml)",
+        )
     if suffix == ".pdf":
         return Detection("pdf", str(path.resolve()), "it becomes read-only PDF tools", "PDF file")
     if suffix in (".docx", ".md", ".txt"):
@@ -326,7 +354,7 @@ def _from_path(path: Path) -> Detection:
 
     raise DetectError(
         f"'{shown}' is a file, but not one this recognises (WSDL, OpenAPI/Swagger, Postman collection, "
-        f"HAR, contract.yaml, a saved HTML page, an Excel/CSV spreadsheet, or a Word/Markdown/text document). Point at the folder it lives in to scan the source instead."
+        f"HAR, contract.yaml, a saved HTML page, an Excel/CSV spreadsheet, an Apple Health export, or a Word/Markdown/text document). Point at the folder it lives in to scan the source instead."
     )
 
 
